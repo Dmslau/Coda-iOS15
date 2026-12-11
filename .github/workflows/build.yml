@@ -54,20 +54,21 @@ jobs:
             -configuration ${{ env.XCODE_CONFIGURATION }} \
             -archivePath ./build/CodaIOS.xcarchive \
             -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
             PROVISIONING_PROFILE="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
-            DEVELOPMENT_TEAM="" \
-            2>&1 | tee ./build/archive.log
+            DEVELOPMENT_TEAM=""
 
       - name: Export IPA
         run: |
           xcodebuild -exportArchive \
             -archivePath ./build/CodaIOS.xcarchive \
             -exportPath ./build/export \
-            -exportOptionsPlist ./ios/ExportOptions.plist \
-            2>&1 | tee ./build/export.log
+            -exportOptionsPlist ./ios/ExportOptions.plist
 
       - name: Verify IPA exists
         run: |
