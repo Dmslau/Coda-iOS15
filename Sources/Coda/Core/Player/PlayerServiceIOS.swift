@@ -1370,7 +1370,6 @@ final class PlayerService: ObservableObject {
                 CodaLogCollector.shared.error("PlayerServiceIOS", "音频缓存查找失败: \(error.localizedDescription)")
                 print("Audio cache lookup failed: \(error)")
             }
-            }
         }
 
         // Without a network, the cache is the last place to look.
@@ -1403,7 +1402,7 @@ final class PlayerService: ObservableObject {
         // The same chain for every platform: its own stream, then imported
         // sources and the other platforms, then the cache or a preview.
         guard let resolution = await openResolvedSource(track, official: answer, generation: generation, resumeAt: resumeAt) else { return }
-       guard let url = resolution.url else {
+        guard let url = resolution.url else {
            if cacheEnabled, await loadFallbackCache(
                for: track,
                generation: generation,
