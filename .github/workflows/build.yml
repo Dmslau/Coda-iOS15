@@ -12,7 +12,6 @@ env:
   RELEASE_TAG: build-${{ github.run_number }}
   XCODE_SCHEME: CodaIOS
   XCODE_CONFIGURATION: Release
-  IOS_DEPLOYMENT_TARGET: "15.0"
 
 jobs:
   build:
@@ -36,6 +35,10 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Create build directory
+        run: |
+          mkdir -p ./build/export
+
       - name: Resolve Swift packages
         run: |
           xcodebuild -resolvePackageDependencies \
@@ -50,13 +53,13 @@ jobs:
             -scheme ${{ env.XCODE_SCHEME }} \
             -configuration ${{ env.XCODE_CONFIGURATION }} \
             -archivePath ./build/CodaIOS.xcarchive \
-            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
             DEVELOPMENT_TEAM="" \
-            | tee ./build/archive.log
+            2>&1 | tee ./build/archive.log
 
       - name: Export IPA
         run: |
@@ -64,7 +67,7 @@ jobs:
             -archivePath ./build/CodaIOS.xcarchive \
             -exportPath ./build/export \
             -exportOptionsPlist ./ios/ExportOptions.plist \
-            | tee ./build/export.log
+            2>&1 | tee ./build/export.log
 
       - name: Verify IPA exists
         run: |
