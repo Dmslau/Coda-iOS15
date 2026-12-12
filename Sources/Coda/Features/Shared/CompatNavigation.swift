@@ -144,6 +144,7 @@ private struct DestinationView: View {
 struct CompatNavigationLink<Value: Hashable, Label: View>: View {
     let value: Value
     @ViewBuilder let label: () -> Label
+    @Environment(\.openDestination) private var openDestination
 
     var body: some View {
         Button {
@@ -159,7 +160,5 @@ struct CompatNavigationLink<Value: Hashable, Label: View>: View {
         .buttonStyle(.plain)
     }
 }
-
-@Environment(\.openDestination) private var openDestination
 
 #endif

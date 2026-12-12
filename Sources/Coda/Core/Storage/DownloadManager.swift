@@ -853,7 +853,7 @@ final class DownloadManager: ObservableObject {
     }
 
     private func fail(job: DownloadJob, error: Error) async {
-        CodaLogCollector.shared.warning("DownloadManager", "下载失败: job=\(job.id) trackID=\(job.trackID) error=\(error.localizedDescription)")
+        CodaLogCollector.shared.warning("DownloadManager", "下载失败: job=\(job.id) trackID=\(job.track.id) error=\(error.localizedDescription)")
         guard current(job) else { return }
         if let token = job.token { await store.releaseDownloadReservation(token: token) }
         guard current(job), let i = index(job.id) else { return }
