@@ -41,7 +41,7 @@ final class CodaLogCollector: ObservableObject {
     }
 
     /// 追加一条日志。同时也输出到 os.log，供 Xcode 设备控制台查看。
-    func add(_ level: String, _ category: String, _ message: String) {
+    nonisolated func add(_ level: String, _ category: String, _ message: String) {
         let entry = LogEntry(timestamp: Date(), level: level, category: category, message: message)
         queue.async { [weak self] in
             self?.entries.append(entry)
@@ -105,8 +105,8 @@ final class CodaLogCollector: ObservableObject {
 // MARK: - 便捷调用
 
 extension CodaLogCollector {
-    func notice(_ category: String, _ message: String) { add("notice", category, message) }
-    func info(_ category: String, _ message: String) { add("info", category, message) }
-    func warning(_ category: String, _ message: String) { add("warning", category, message) }
-    func error(_ category: String, _ message: String) { add("error", category, message) }
+    nonisolated func notice(_ category: String, _ message: String) { add("notice", category, message) }
+    nonisolated func info(_ category: String, _ message: String) { add("info", category, message) }
+    nonisolated func warning(_ category: String, _ message: String) { add("warning", category, message) }
+    nonisolated func error(_ category: String, _ message: String) { add("error", category, message) }
 }

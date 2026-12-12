@@ -219,7 +219,7 @@ actor AudioCache {
             do {
                 try fileManager.removeItem(at: finalFileURL)
             } catch {
-                await CodaLogCollector.shared.error("AudioCache", "无法删除不完整条目: \(error.localizedDescription)")
+                CodaLogCollector.shared.error("AudioCache", "无法删除不完整条目: \(error.localizedDescription)")
                 print("Audio cache could not remove incomplete entry: \(error)")
             }
             throw error
@@ -237,7 +237,7 @@ actor AudioCache {
         do {
             try enforce(maximumBytes: Int64(maximumSizeMB) * 1_000_000)
         } catch {
-            await CodaLogCollector.shared.error("AudioCache", "无法强制执行缓存大小限制: \(error.localizedDescription)")
+            CodaLogCollector.shared.error("AudioCache", "无法强制执行缓存大小限制: \(error.localizedDescription)")
             print("Audio cache committed a track but could not enforce its size limit: \(error)")
         }
         return .retained(entry: entry, leaseID: leaseID)
@@ -313,13 +313,13 @@ actor AudioCache {
             )
         } catch {
             try fileManager.removeItem(at: metadataURL)
-            await CodaLogCollector.shared.error("AudioCache", "元数据无效，已删除: track \(trackID), \(error.localizedDescription)")
+            CodaLogCollector.shared.error("AudioCache", "元数据无效，已删除: track \(trackID), \(error.localizedDescription)")
             print("Audio cache removed invalid metadata for track \(trackID): \(error)")
             return nil
         }
         guard metadata.trackID == trackID else {
             try fileManager.removeItem(at: metadataURL)
-            await CodaLogCollector.shared.warning("AudioCache", "元数据 track ID 不匹配，已删除: 预期 \(trackID), 实际 \(metadata.trackID)")
+            CodaLogCollector.shared.warning("AudioCache", "元数据 track ID 不匹配，已删除: 预期 \(trackID), 实际 \(metadata.trackID)")
             print("Audio cache removed metadata stored under the wrong track id: \(trackID)")
             return nil
         }
@@ -328,7 +328,7 @@ actor AudioCache {
             fileURL = try completedFileURL(for: metadata)
         } catch {
             try fileManager.removeItem(at: metadataURL)
-            await CodaLogCollector.shared.error("AudioCache", "元数据无效，已删除: track \(trackID), \(error.localizedDescription)")
+            CodaLogCollector.shared.error("AudioCache", "元数据无效，已删除: track \(trackID), \(error.localizedDescription)")
             print("Audio cache removed invalid metadata for track \(trackID): \(error)")
             return nil
         }
@@ -339,7 +339,7 @@ actor AudioCache {
         let entry = AudioCacheEntry(fileURL: fileURL, metadata: metadata)
         guard try fileSize(of: fileURL) == metadata.byteCount else {
             try removeEntry(entry)
-            await CodaLogCollector.shared.warning("AudioCache", "文件不完整，已删除: track \(trackID)")
+            CodaLogCollector.shared.warning("AudioCache", "文件不完整，已删除: track \(trackID)")
             print("Audio cache removed an incomplete file for track \(trackID).")
             return nil
         }
