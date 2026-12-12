@@ -6,19 +6,19 @@ import os.log
 /// 日志只记录非敏感信息（URL、状态码、错误类型、生命周期节点），
 /// 不记录 cookie、token、用户名、密码等账户凭据。
 @MainActor
-final class CodaLogCollector: ObservableObject {
-    static let shared = CodaLogCollector()
-    @Published private(set) var entries: [LogEntry] = []
+public final class CodaLogCollector: ObservableObject {
+    public static let shared = CodaLogCollector()
+    @Published private(set) public var entries: [LogEntry] = []
     private let queue = DispatchQueue(label: "wow.caicai.coda.log-collector", qos: .utility)
     private let maxEntries = 500
     private let logURL: URL
 
-    struct LogEntry: Codable, Identifiable {
-        let id = UUID()
-        let timestamp: Date
-        let level: String
-        let category: String
-        let message: String
+    public struct LogEntry: Codable, Identifiable {
+        public let id = UUID()
+        public let timestamp: Date
+        public let level: String
+        public let category: String
+        public let message: String
     }
 
     private init() {
@@ -41,7 +41,7 @@ final class CodaLogCollector: ObservableObject {
     }
 
     /// 追加一条日志。同时也输出到 os.log，供 Xcode 设备控制台查看。
-    nonisolated func add(_ level: String, _ category: String, _ message: String) {
+    public nonisolated func add(_ level: String, _ category: String, _ message: String) {
         let entry = LogEntry(timestamp: Date(), level: level, category: category, message: message)
         queue.async { [weak self] in
             self?.entries.append(entry)
@@ -78,7 +78,7 @@ final class CodaLogCollector: ObservableObject {
     }
 
     /// 导出日志到临时文件，返回文件 URL，供 UIActivityViewController 分享。
-    func export() -> URL? {
+    public func export() -> URL? {
         var snapshot: [LogEntry] = []
         queue.sync { snapshot = entries }
         guard !snapshot.isEmpty else { return nil }
@@ -92,7 +92,7 @@ final class CodaLogCollector: ObservableObject {
         return exportURL
     }
 
-    func clear() {
+    public func clear() {
         queue.async { [weak self] in
             self?.entries.removeAll()
             try? FileManager.default.removeItem(at: self?.logURL ?? URL(fileURLWithPath: ""))
@@ -105,8 +105,8 @@ final class CodaLogCollector: ObservableObject {
 // MARK: - 便捷调用
 
 extension CodaLogCollector {
-    nonisolated func notice(_ category: String, _ message: String) { add("notice", category, message) }
-    nonisolated func info(_ category: String, _ message: String) { add("info", category, message) }
-    nonisolated func warning(_ category: String, _ message: String) { add("warning", category, message) }
-    nonisolated func error(_ category: String, _ message: String) { add("error", category, message) }
+    public nonisolated func notice(_ category: String, _ message: String) { add("notice", category, message) }
+    public nonisolated func info(_ category: String, _ message: String) { add("info", category, message) }
+    public nonisolated func warning(_ category: String, _ message: String) { add("warning", category, message) }
+    public nonisolated func error(_ category: String, _ message: String) { add("error", category, message) }
 }
