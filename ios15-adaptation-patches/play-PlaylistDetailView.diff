@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Features/Detail/PlaylistDetailView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Detail/PlaylistDetailView.swift
+@@ -33,6 +33,7 @@
+         self.recommendationContext = recommendationContext
+         self.onDeleted = onDeleted
+         _model = StateObject(wrappedValue: PlaylistContent(playlistID: playlistID))
++        CodaLogCollector.shared.notice("PlaylistDetailView", "歌单详情页初始化 playlistID=\(playlistID)")
+     }
+ 
+     /// Account metadata is already available when the sidebar opens liked songs.

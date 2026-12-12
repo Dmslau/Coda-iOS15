@@ -1,0 +1,1416 @@
+diff --git a/Package.swift b/Package.swift
+index 4601d8f..af01b71 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -37,7 +37,7 @@ let cltTestingLinkerSettings: [LinkerSetting] = cltHasTesting
+ let package = Package(
+     name: "Kumone",
+     defaultLocalization: "zh-Hans",
+-    platforms: [.macOS("15.0"), .iOS("16.0")],
++    platforms: [.macOS("15.0"), .iOS("15.0")],
+     products: [
+         .executable(name: "Kumone", targets: ["KumoneLauncher"]),
+         .library(name: "KumoneCore", targets: ["KumoneCore"]),
+diff --git a/Sources/Kumone/Core/Models/LyricsParser.swift b/Sources/Kumone/Core/Models/LyricsParser.swift
+index 490d5ba..2da0e35 100644
+--- a/Sources/Kumone/Core/Models/LyricsParser.swift
++++ b/Sources/Kumone/Core/Models/LyricsParser.swift
+@@ -48,9 +48,82 @@ struct ParsedLyrics: Hashable {
+ }
+ 
+ enum LyricsParser {
++    // Fixed, valid patterns: cache their compilation and use UTF-16 ranges throughout.
++    private static let timeTag = try! NSRegularExpression(pattern: #"\[(\d+):(\d+)(?:[.:](\d+))?\]"#)
++    private static let lineTag = try! NSRegularExpression(pattern: #"^\[(\d+),(\d+)\]"#)
++    private static let wordTag = try! NSRegularExpression(pattern: #"\((\d+),(\d+),\d+\)([^(]*)"#)
++
+     /// Parses an LRC body into (time, text) pairs. Handles multiple timestamps
+     /// per line and both `.` / `:` millisecond separators.
++    static func parseLRCBackport(_ lrc: String) -> [(time: TimeInterval, text: String)] {
++        var result: [(TimeInterval, String)] = []
++
++        for rawLine in lrc.components(separatedBy: .newlines) {
++            let line = rawLine.trimmingCharacters(in: .whitespaces)
++            guard !line.isEmpty else { continue }
++            let source = line as NSString
++            let matches = timeTag.matches(in: line, range: NSRange(location: 0, length: source.length))
++            guard !matches.isEmpty else { continue }
++            guard let lastMatch = matches.last else { continue }
++            let content = source.substring(from: NSMaxRange(lastMatch.range))
++                .trimmingCharacters(in: .whitespaces)
++            for match in matches {
++                let min = Double(source.substring(with: match.range(at: 1))) ?? 0
++                let sec = Double(source.substring(with: match.range(at: 2))) ?? 0
++                var frac = 0.0
++                if match.range(at: 3).location != NSNotFound {
++                    let msStr = source.substring(with: match.range(at: 3))
++                    frac = (Double(msStr) ?? 0) / pow(10, Double(msStr.count))
++                }
++                result.append((min * 60 + sec + frac, content))
++            }
++        }
++        return result.sorted { $0.0 < $1.0 }
++    }
++
++    /// Parses NetEase verbatim `yrc` lyrics: each content line is
++    /// `[lineStartMs,lineDurMs](wStartMs,wDurMs,0)word(...)word…`. JSON metadata
++    /// (credits) lines at the top don't match the `[num,num]` head and are
++    /// skipped.
++    static func parseYRCBackport(_ yrc: String) -> [LyricLine] {
++        var lines: [LyricLine] = []
++        var idx = 0
++        for raw in yrc.components(separatedBy: .newlines) {
++            let line = raw.trimmingCharacters(in: .whitespaces)
++            let source = line as NSString
++            let range = NSRange(location: 0, length: source.length)
++            guard let head = lineTag.firstMatch(in: line, range: range) else { continue }
++            let lineStart = (Double(source.substring(with: head.range(at: 1))) ?? 0) / 1000
++            var words: [LyricWord] = []
++            var text = ""
++            for w in wordTag.matches(in: line, range: range) {
++                let start = (Double(source.substring(with: w.range(at: 1))) ?? 0) / 1000
++                let duration = (Double(source.substring(with: w.range(at: 2))) ?? 0) / 1000
++                let piece = source.substring(with: w.range(at: 3))
++                words.append(LyricWord(text: piece, start: start, duration: duration))
++                text += piece
++            }
++            let trimmed = text.trimmingCharacters(in: .whitespaces)
++            guard !trimmed.isEmpty, !words.isEmpty else { continue }
++            lines.append(LyricLine(id: idx, time: lineStart, text: trimmed, words: words))
++            idx += 1
++        }
++        return lines
++    }
++
++    // Keep the existing parser on supported systems; only iOS 15 uses ICU.
+     static func parseLRC(_ lrc: String) -> [(time: TimeInterval, text: String)] {
++        if #available(iOS 16.0, *) { return parseLRCNative(lrc) }
++        return parseLRCBackport(lrc)
++    }
++
++    static func parseYRC(_ yrc: String) -> [LyricLine] {
++        if #available(iOS 16.0, *) { return parseYRCNative(yrc) }
++        return parseYRCBackport(yrc)
++    }
++
++    @available(iOS 16.0, *)
++    private static func parseLRCNative(_ lrc: String) -> [(time: TimeInterval, text: String)] {
+         var result: [(TimeInterval, String)] = []
+         let timeTag = #/\[(\d+):(\d+)(?:[.:](\d+))?\]/#
+ 
+@@ -79,7 +152,8 @@ enum LyricsParser {
+     /// `[lineStartMs,lineDurMs](wStartMs,wDurMs,0)word(...)word…`. JSON metadata
+     /// (credits) lines at the top don't match the `[num,num]` head and are
+     /// skipped.
+-    static func parseYRC(_ yrc: String) -> [LyricLine] {
++    @available(iOS 16.0, *)
++    private static func parseYRCNative(_ yrc: String) -> [LyricLine] {
+         let lineTag = #/^\[(\d+),(\d+)\]/#
+         let wordTag = #/\((\d+),(\d+),\d+\)([^(]*)/#
+         var lines: [LyricLine] = []
+diff --git a/Sources/Kumone/Core/Models/Models.swift b/Sources/Kumone/Core/Models/Models.swift
+index b54e6a9..5a16ae1 100644
+--- a/Sources/Kumone/Core/Models/Models.swift
++++ b/Sources/Kumone/Core/Models/Models.swift
+@@ -389,7 +389,7 @@ struct PlayRecordItem: Decodable, Hashable {
+ 
+ enum Formatters {
+     private static var usesChineseUnits: Bool {
+-        Locale.current.language.languageCode?.identifier == "zh"
++        Locale.current.languageCode == "zh"
+     }
+ 
+     static func playCount(_ count: Int) -> String {
+diff --git a/Sources/Kumone/Core/PlatformCompatibility.swift b/Sources/Kumone/Core/PlatformCompatibility.swift
+index b0c1e08..f49ff76 100644
+--- a/Sources/Kumone/Core/PlatformCompatibility.swift
++++ b/Sources/Kumone/Core/PlatformCompatibility.swift
+@@ -127,3 +127,55 @@ extension View {
+         }
+     }
+ }
++
++extension View {
++    @ViewBuilder
++    func compatOpacityTransition() -> some View {
++        if #available(iOS 16.0, *) { contentTransition(.opacity) } else { self }
++    }
++
++    @ViewBuilder
++    func compatHiddenScrollBackground() -> some View {
++        if #available(iOS 16.0, *) { scrollContentBackground(.hidden) } else { self }
++    }
++
++    @ViewBuilder
++    func compatSheetHeight(_ height: CGFloat) -> some View {
++        #if os(iOS)
++        if #available(iOS 16.0, *) { presentationDetents([.height(height)]) } else { self }
++        #else
++        self
++        #endif
++    }
++}
++
++struct AppLabeledContent: View {
++    let title: LocalizedStringKey
++    let value: String
++
++    init(_ title: LocalizedStringKey, value: String) {
++        self.title = title
++        self.value = value
++    }
++
++    var body: some View {
++        if #available(iOS 16.0, *) {
++            LabeledContent(title, value: value)
++        } else {
++            HStack {
++                Text(title)
++                Spacer()
++                Text(value).foregroundStyle(.secondary)
++            }
++            .accessibilityElement(children: .combine)
++        }
++    }
++}
++
++
++extension View {
++    @ViewBuilder
++    func compatGroupedForm() -> some View {
++        if #available(iOS 16.0, *) { formStyle(.grouped) } else { self }
++    }
++}
+diff --git a/Sources/Kumone/Core/Player/PlayerServiceIOS.swift b/Sources/Kumone/Core/Player/PlayerServiceIOS.swift
+index 871cb92..6b2f1f0 100644
+--- a/Sources/Kumone/Core/Player/PlayerServiceIOS.swift
++++ b/Sources/Kumone/Core/Player/PlayerServiceIOS.swift
+@@ -512,7 +512,7 @@ final class PlayerService: ObservableObject {
+                     ToastCenter.shared.show(String(localized: "获取私人漫游数据失败"))
+                     return
+                 }
+-                try? await Task.sleep(for: .seconds(1))
++                try? await Task.sleep(nanoseconds: UInt64(1 * 1_000_000_000))
+             }
+         }
+         guard !fmUpcoming.isEmpty else { return }
+diff --git a/Sources/Kumone/Core/Player/SleepTimer.swift b/Sources/Kumone/Core/Player/SleepTimer.swift
+index da6ff9d..cef0ddb 100644
+--- a/Sources/Kumone/Core/Player/SleepTimer.swift
++++ b/Sources/Kumone/Core/Player/SleepTimer.swift
+@@ -44,7 +44,7 @@ final class SleepTimer: ObservableObject {
+         state = .countdown(deadline: Date.now.addingTimeInterval(seconds))
+         deadlineTask = Task { [weak self] in
+             do {
+-                try await Task.sleep(for: .seconds(seconds))
++                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+             } catch is CancellationError {
+                 return
+             } catch {
+diff --git a/Sources/Kumone/Core/Storage/AccountStore.swift b/Sources/Kumone/Core/Storage/AccountStore.swift
+index 8a279db..8d0d4bf 100644
+--- a/Sources/Kumone/Core/Storage/AccountStore.swift
++++ b/Sources/Kumone/Core/Storage/AccountStore.swift
+@@ -120,7 +120,7 @@ final class ToastCenter: ObservableObject {
+         current = Toast(message: message)
+         dismissTask?.cancel()
+         dismissTask = Task {
+-            try? await Task.sleep(for: .seconds(3))
++            try? await Task.sleep(nanoseconds: UInt64(3 * 1_000_000_000))
+             guard !Task.isCancelled else { return }
+             current = nil
+         }
+diff --git a/Sources/Kumone/Core/Storage/SettingsManager.swift b/Sources/Kumone/Core/Storage/SettingsManager.swift
+index c5eec3c..4c0655c 100644
+--- a/Sources/Kumone/Core/Storage/SettingsManager.swift
++++ b/Sources/Kumone/Core/Storage/SettingsManager.swift
+@@ -60,6 +60,11 @@ enum LyricsAnnotation: String, CaseIterable, Identifiable {
+ 
+     var id: String { rawValue }
+ 
++    static var supportedCases: [Self] {
++        if #available(iOS 16.0, *) { return allCases }
++        return [.off, .romaji]
++    }
++
+     var displayName: String {
+         switch self {
+         case .off: return String(localized: "关闭")
+@@ -325,8 +330,13 @@ final class SettingsManager: ObservableObject {
+         nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .immersive
+         showLyricsTranslation = defaults.object(forKey: Keys.showTranslation) as? Bool ?? true
+         // Carry over the old on/off romaji toggle for anyone who had it on.
+-        lyricsAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
++        let storedAnnotation = defaults.string(forKey: Keys.annotation).flatMap(LyricsAnnotation.init)
+             ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .off)
++        if #available(iOS 16.0, *) {
++            lyricsAnnotation = storedAnnotation
++        } else {
++            lyricsAnnotation = storedAnnotation == .furigana ? .romaji : storedAnnotation
++        }
+         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
+         enableUnblock = defaults.object(forKey: Keys.unblock) as? Bool ?? true
+         if let rawSourceIDs = defaults.stringArray(forKey: Keys.unblockSources) {
+@@ -335,6 +345,12 @@ final class SettingsManager: ObservableObject {
+             enabledAudioSourceIDs = Set(AudioSourceID.allCases)
+         }
+         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
++        #if DEBUG
++        if ProcessInfo.processInfo.arguments.contains("--test-disable-updates") {
++            autoCheckUpdates = false
++        }
++        #endif
++
+         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
+         #if os(macOS)
+         automixEnabled = defaults.object(forKey: Keys.automix) as? Bool ?? false
+diff --git a/Sources/Kumone/DesignSystem/RubyText.swift b/Sources/Kumone/DesignSystem/RubyText.swift
+index 2c74d4d..83f3fd5 100644
+--- a/Sources/Kumone/DesignSystem/RubyText.swift
++++ b/Sources/Kumone/DesignSystem/RubyText.swift
+@@ -147,6 +147,7 @@ enum RubyAttributedString {
+ /// so the line is drawn with Core Text inside a `Canvas`. A `Layout` wrapper
+ /// asks the framesetter how tall the line will be at the proposed width, which
+ /// keeps the view participating in normal SwiftUI sizing and wrapping.
++@available(iOS 16.0, *)
+ struct RubyText: View, Animatable {
+     private var segments: [RubySegment]
+     private var size: CGFloat
+@@ -232,6 +233,7 @@ private final class AttributedBox: @unchecked Sendable {
+     init(_ string: NSAttributedString) { self.string = string }
+ }
+ 
++@available(iOS 16.0, *)
+ private struct RubyTextLayout: Layout {
+     private let box: AttributedBox
+ 
+diff --git a/Sources/Kumone/DesignSystem/Theme.swift b/Sources/Kumone/DesignSystem/Theme.swift
+index 7bb1e23..1e9d6d9 100644
+--- a/Sources/Kumone/DesignSystem/Theme.swift
++++ b/Sources/Kumone/DesignSystem/Theme.swift
+@@ -113,8 +113,10 @@ extension View {
+         #else
+         if #available(iOS 18.0, *) {
+             toolbarBackgroundVisibility(.hidden, for: .automatic)
+-        } else {
++        } else if #available(iOS 16.0, *) {
+             toolbarBackground(.hidden, for: .navigationBar)
++        } else {
++            self
+         }
+         #endif
+     }
+diff --git a/Sources/Kumone/Features/CompatibilityNavigation.swift b/Sources/Kumone/Features/CompatibilityNavigation.swift
+new file mode 100644
+index 0000000..cf93d75
+--- /dev/null
++++ b/Sources/Kumone/Features/CompatibilityNavigation.swift
+@@ -0,0 +1,185 @@
++import SwiftUI
++
++/// Debug-only switch lets UI tests exercise the iOS 15 navigation on newer runtimes.
++enum NavigationCompatibility {
++    static var usesLegacyNavigation: Bool {
++        #if DEBUG && os(iOS)
++        ProcessInfo.processInfo.arguments.contains("--test-legacy-navigation")
++        #else
++        false
++        #endif
++    }
++}
++
++/// Keeps the same destination array for modern navigation and iOS 15 push/pop.
++struct AppNavigationStack<Content: View>: View {
++    private let externalPath: Binding<[Destination]>?
++    private let content: Content
++    @State private var localPath: [Destination] = []
++
++    init(path: Binding<[Destination]>? = nil, @ViewBuilder content: () -> Content) {
++        externalPath = path
++        self.content = content()
++    }
++
++    private var path: Binding<[Destination]> { externalPath ?? $localPath }
++
++    var body: some View {
++        if #available(iOS 16.0, *), !NavigationCompatibility.usesLegacyNavigation {
++            NavigationStack(path: path) { content }
++        } else {
++            NavigationView {
++                content.background(LegacyDestinationPush(path: path, depth: 0))
++            }
++            #if os(iOS)
++            .navigationViewStyle(.stack)
++            #endif
++            .environment(\.openDestination, { destination in
++                var next = path.wrappedValue
++                next.appendIfNotCurrent(destination)
++                path.wrappedValue = next
++            })
++        }
++    }
++}
++
++/// Each visible page owns the link to the next page. System back/swipe truncates
++/// the shared path, so tab reselection and programmatic routes stay in sync.
++private struct LegacyDestinationPush: View {
++    @Binding var path: [Destination]
++    let depth: Int
++
++    private var isActive: Binding<Bool> {
++        Binding(get: { path.count > depth }, set: { active in
++            if !active, path.count > depth { path.removeSubrange(depth...) }
++        })
++    }
++
++    var body: some View {
++        NavigationLink(isActive: isActive) {
++            if path.indices.contains(depth) {
++                // Type erasure bounds the recursive SwiftUI generic type.
++                AnyView(DestinationPage(destination: path[depth])
++                    .background(LegacyDestinationPush(path: $path, depth: depth + 1)))
++            }
++        } label: {
++            EmptyView()
++        }
++        .hidden()
++        .accessibilityHidden(true)
++    }
++}
++
++struct AppDestinationLink<Label: View>: View {
++    let value: Destination
++    let label: Label
++    @Environment(\.openDestination) private var openDestination
++
++    init(value: Destination, @ViewBuilder label: () -> Label) {
++        self.value = value
++        self.label = label()
++    }
++
++    var body: some View {
++        if #available(iOS 16.0, *), !NavigationCompatibility.usesLegacyNavigation {
++            NavigationLink(value: value) { label }
++                .accessibilityIdentifier("destination.\(String(describing: value))")
++        } else {
++            Button { openDestination(value) } label: { label }
++                .accessibilityIdentifier("destination.\(String(describing: value))")
++        }
++    }
++}
++
++struct MainColumnFrameKey: PreferenceKey {
++    static var defaultValue: CGRect = .zero
++    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
++}
++
++struct AppWindowColumns<Sidebar: View, Detail: View>: View {
++    let sidebar: Sidebar
++    let detail: Detail
++    @State private var showsSidebar = false
++
++    init(@ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) {
++        self.sidebar = sidebar()
++        self.detail = detail()
++    }
++
++    var body: some View {
++        if #available(iOS 16.0, *), !NavigationCompatibility.usesLegacyNavigation {
++            ModernWindowColumns(sidebar: sidebar, detail: detail)
++        } else {
++            // Keep the detail navigation stack alive through rotation and Split View.
++            GeometryReader { proxy in
++                HStack(spacing: 0) {
++                    if proxy.size.width >= 700 {
++                        sidebar.frame(width: 220)
++                        Divider()
++                    }
++                    detail
++                        .toolbar {
++                            if proxy.size.width < 700 {
++                                ToolbarItem(placement: .navigation) {
++                                    Button { showsSidebar = true } label: {
++                                        Image(systemName: "sidebar.left")
++                                    }
++                                    .accessibilityLabel("侧边栏")
++                                }
++                            }
++                        }
++                        .sheet(isPresented: $showsSidebar) {
++                            NavigationView {
++                                sidebar.toolbar {
++                                    ToolbarItem(placement: .confirmationAction) {
++                                        Button("完成") { showsSidebar = false }
++                                    }
++                                }
++                            }
++                            #if os(iOS)
++                            .navigationViewStyle(.stack)
++                            #endif
++                        }
++                }
++            }
++        }
++    }
++}
++
++@available(iOS 16.0, *)
++private struct ModernWindowColumns<Sidebar: View, Detail: View>: View {
++    let sidebar: Sidebar
++    let detail: Detail
++    @State private var visibility: NavigationSplitViewVisibility = .all
++
++    var body: some View {
++        NavigationSplitView(columnVisibility: $visibility) {
++            sidebar.navigationSplitViewColumnWidth(min: 200, ideal: Theme.Layout.sidebarWidth, max: 280)
++        } detail: {
++            detail
++        }
++        .navigationSplitViewStyle(.balanced)
++    }
++}
++
++
++extension View {
++    @ViewBuilder
++    func observeMainColumnFrame(_ update: @escaping (CGRect) -> Void) -> some View {
++        if #available(iOS 16.0, *) {
++            onGeometryChange(for: CGRect.self) { proxy in
++                proxy.frame(in: .named("mainWindow"))
++            } action: { frame in
++                update(frame)
++            }
++        } else {
++            background(GeometryReader { proxy in
++                Color.clear.preference(
++                    key: MainColumnFrameKey.self,
++                    value: proxy.frame(in: .named("mainWindow"))
++                )
++            })
++            .onPreferenceChange(MainColumnFrameKey.self, perform: update)
++        }
++    }
++}
+diff --git a/Sources/Kumone/Features/Detail/AlbumDetailView.swift b/Sources/Kumone/Features/Detail/AlbumDetailView.swift
+index 1b3409d..67ff01d 100644
+--- a/Sources/Kumone/Features/Detail/AlbumDetailView.swift
++++ b/Sources/Kumone/Features/Detail/AlbumDetailView.swift
+@@ -53,7 +53,7 @@ struct AlbumDetailView: View {
+                             HStack(spacing: 16) {
+                                 Spacer().frame(width: (isCompact ? 16 : Theme.Layout.contentInset) - 16)
+                                 ForEach(otherAlbums) { item in
+-                                    NavigationLink(value: Destination.album(item.id)) {
++                                    AppDestinationLink(value: Destination.album(item.id)) {
+                                         CoverCardBody(
+                                             coverURL: item.picUrl?.resizedImageURL(384),
+                                             title: item.name,
+@@ -125,7 +125,7 @@ struct AlbumDetailView: View {
+                         .lineLimit(3)
+ 
+                     if let artist = album.artist {
+-                        NavigationLink(value: Destination.artist(artist.id)) {
++                        AppDestinationLink(value: Destination.artist(artist.id)) {
+                             Text(artist.name)
+                                 .font(.system(size: 13, weight: .medium))
+                                 .foregroundStyle(Theme.accent)
+@@ -156,7 +156,7 @@ struct AlbumDetailView: View {
+                 }
+                 .buttonStyle(.plain)
+                 .sheet(isPresented: $showFullDescription) {
+-                    NavigationStack {
++                    AppNavigationStack {
+                         ScrollView {
+                             Text(description)
+                                 .font(.system(size: 14))
+@@ -229,7 +229,7 @@ struct AlbumDetailView: View {
+                     .lineLimit(2)
+ 
+                 if let artist = album.artist {
+-                    NavigationLink(value: Destination.artist(artist.id)) {
++                    AppDestinationLink(value: Destination.artist(artist.id)) {
+                         Text(artist.name)
+                             .font(.system(size: 14, weight: .medium))
+                             .foregroundStyle(Theme.accent)
+diff --git a/Sources/Kumone/Features/Detail/ArtistDetailView.swift b/Sources/Kumone/Features/Detail/ArtistDetailView.swift
+index 785899a..7d84831 100644
+--- a/Sources/Kumone/Features/Detail/ArtistDetailView.swift
++++ b/Sources/Kumone/Features/Detail/ArtistDetailView.swift
+@@ -89,7 +89,7 @@ struct ArtistDetailView: View {
+                             HStack(spacing: 16) {
+                                 Spacer().frame(width: (isCompact ? 16 : Theme.Layout.contentInset) - 16)
+                                 ForEach(similar) { sim in
+-                                    NavigationLink(value: Destination.artist(sim.id)) {
++                                    AppDestinationLink(value: Destination.artist(sim.id)) {
+                                         VStack(spacing: 8) {
+                                             CachedAsyncImage(url: sim.picUrl?.resizedImageURL(256))
+                                                 .frame(width: isCompact ? 80 : 100, height: isCompact ? 80 : 100)
+@@ -274,7 +274,7 @@ struct ArtistDetailView: View {
+     }
+ 
+     private func albumCard(_ album: AlbumSummary) -> some View {
+-        NavigationLink(value: Destination.album(album.id)) {
++        AppDestinationLink(value: Destination.album(album.id)) {
+             CoverCardBody(
+                 coverURL: album.picUrl?.resizedImageURL(384),
+                 title: album.name,
+diff --git a/Sources/Kumone/Features/Detail/PlaylistDetailView.swift b/Sources/Kumone/Features/Detail/PlaylistDetailView.swift
+index 5faeb7b..38f058b 100644
+--- a/Sources/Kumone/Features/Detail/PlaylistDetailView.swift
++++ b/Sources/Kumone/Features/Detail/PlaylistDetailView.swift
+@@ -206,7 +206,7 @@ struct PlaylistDetailView: View {
+                 }
+                 .buttonStyle(.plain)
+                 .sheet(isPresented: $showFullDescription) {
+-                    NavigationStack {
++                    AppNavigationStack {
+                         ScrollView {
+                             Text(description)
+                                 .font(.system(size: 14))
+diff --git a/Sources/Kumone/Features/Explore/ExploreView.swift b/Sources/Kumone/Features/Explore/ExploreView.swift
+index 2b68fab..800df74 100644
+--- a/Sources/Kumone/Features/Explore/ExploreView.swift
++++ b/Sources/Kumone/Features/Explore/ExploreView.swift
+@@ -89,7 +89,7 @@ struct ExploreView: View {
+                 } else {
+                     CardGrid {
+                         ForEach(Array(model.playlists.enumerated()), id: \.element.id) { index, playlist in
+-                            NavigationLink(value: Destination.playlist(playlist.id)) {
++                            AppDestinationLink(value: Destination.playlist(playlist.id)) {
+                                 CoverCardBody(
+                                     coverURL: playlist.coverURL?.resizedImageURL(384),
+                                     title: playlist.name,
+@@ -174,7 +174,7 @@ struct ToplistGrid: View {
+             alignment: .leading, spacing: 20
+         ) {
+             ForEach(toplists) { toplist in
+-                NavigationLink(value: Destination.playlist(toplist.id)) {
++                AppDestinationLink(value: Destination.playlist(toplist.id)) {
+                     HStack(spacing: 14) {
+                         CachedAsyncImage(url: toplist.coverImgUrl?.resizedImageURL(256))
+                             .frame(width: 110, height: 110)
+diff --git a/Sources/Kumone/Features/Home/HomeView.swift b/Sources/Kumone/Features/Home/HomeView.swift
+index bcf4d46..f08dca6 100644
+--- a/Sources/Kumone/Features/Home/HomeView.swift
++++ b/Sources/Kumone/Features/Home/HomeView.swift
+@@ -164,7 +164,7 @@ struct HomeView: View {
+             if !model.radarPlaylists.isEmpty {
+                 Shelf(title: "雷达歌单", rowHeight: Theme.Layout.coverShelfHeight) {
+                     ForEach(model.radarPlaylists) { radar in
+-                        NavigationLink(value: Destination.radarPlaylist(radar.id)) {
++                        AppDestinationLink(value: Destination.radarPlaylist(radar.id)) {
+                             CoverCardBody(
+                                 coverURL: radar.coverURL?.resizedImageURL(384),
+                                 title: radar.title,
+@@ -181,7 +181,7 @@ struct HomeView: View {
+             if !model.toplists.isEmpty {
+                 Shelf(title: "排行榜", seeAll: nil, rowHeight: Theme.Layout.coverShelfHeight) {
+                     ForEach(model.toplists) { toplist in
+-                        NavigationLink(value: Destination.playlist(toplist.id)) {
++                        AppDestinationLink(value: Destination.playlist(toplist.id)) {
+                             toplistCard(toplist)
+                         }
+                         .buttonStyle(.plain)
+@@ -218,7 +218,7 @@ struct HomeView: View {
+             HStack(spacing: 16) {
+                 Color.clear.frame(width: max(0, Theme.Layout.contentInset - 16), height: 1)
+                 if account.isLoggedIn {
+-                    NavigationLink(value: Destination.daily) {
++                    AppDestinationLink(value: Destination.daily) {
+                         FeatureCard(
+                             title: "每日推荐",
+                             subtitle: "根据你的口味生成",
+@@ -287,7 +287,7 @@ struct HomeView: View {
+     // MARK: - Cards
+ 
+     private func playlistCard(_ playlist: PlaylistSummary) -> some View {
+-        NavigationLink(value: Destination.playlist(playlist.id)) {
++        AppDestinationLink(value: Destination.playlist(playlist.id)) {
+             CoverCardBody(
+                 coverURL: playlist.coverURL?.resizedImageURL(384),
+                 title: playlist.name,
+@@ -301,7 +301,7 @@ struct HomeView: View {
+     }
+ 
+     private func albumCard(_ album: AlbumSummary) -> some View {
+-        NavigationLink(value: Destination.album(album.id)) {
++        AppDestinationLink(value: Destination.album(album.id)) {
+             CoverCardBody(
+                 coverURL: album.picUrl?.resizedImageURL(384),
+                 title: album.name,
+@@ -319,7 +319,7 @@ struct HomeView: View {
+     }
+ 
+     private func artistCard(_ artist: ArtistSummary) -> some View {
+-        NavigationLink(value: Destination.artist(artist.id)) {
++        AppDestinationLink(value: Destination.artist(artist.id)) {
+             VStack(spacing: 10) {
+                 CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
+                     .frame(width: 128, height: 128)
+diff --git a/Sources/Kumone/Features/IOSMainWindow.swift b/Sources/Kumone/Features/IOSMainWindow.swift
+index f90a20d..5a9ab3f 100644
+--- a/Sources/Kumone/Features/IOSMainWindow.swift
++++ b/Sources/Kumone/Features/IOSMainWindow.swift
+@@ -69,7 +69,7 @@ public struct IOSMainWindow: View {
+     @ViewBuilder
+     private var presentationRoot: some View {
+         if UIDevice.current.userInterfaceIdiom == .phone {
+-            if #available(iOS 18.0, *) {
++            if #available(iOS 18.0, *), !NavigationCompatibility.usesLegacyNavigation {
+                 zoomNowPlayingRoot
+             } else {
+                 legacyPresentationRoot
+@@ -176,7 +176,7 @@ public struct IOSMainWindow: View {
+ 
+     @ViewBuilder
+     private var tabInterface: some View {
+-        if #available(iOS 26.0, *) {
++        if #available(iOS 26.0, *), !NavigationCompatibility.usesLegacyNavigation {
+             iOS26TabInterface
+         } else {
+             customTabInterface
+@@ -287,7 +287,7 @@ public struct IOSMainWindow: View {
+         _ tab: IOSTab,
+         @ViewBuilder _ content: () -> Content
+     ) -> some View {
+-        NavigationStack(path: binding(for: tab)) {
++        AppNavigationStack(path: binding(for: tab)) {
+             content().appDestinations()
+         }
+     }
+@@ -300,6 +300,7 @@ public struct IOSMainWindow: View {
+         content()
+             .opacity(selectedTab == tab ? 1 : 0)
+             .allowsHitTesting(selectedTab == tab)
++            .accessibilityHidden(selectedTab != tab)
+             .zIndex(selectedTab == tab ? 1 : 0)
+     }
+ 
+@@ -613,21 +614,21 @@ struct IOSLibraryView: View {
+             if account.hasAuthCookie {
+                 Section("我的音乐") {
+                     if let liked = account.likedSongsPlaylist {
+-                        NavigationLink(value: Destination.playlist(liked.id)) {
++                        AppDestinationLink(value: Destination.playlist(liked.id)) {
+                             Label("我喜欢的音乐", systemImage: "heart.fill")
+                                 .foregroundStyle(Theme.accent)
+                         }
+                     }
+-                    NavigationLink(value: Destination.daily) {
++                    AppDestinationLink(value: Destination.daily) {
+                         Label("每日推荐", systemImage: "calendar")
+                     }
+-                    NavigationLink(value: Destination.recents) {
++                    AppDestinationLink(value: Destination.recents) {
+                         Label("最近播放", systemImage: "clock.fill")
+                     }
+-                    NavigationLink(value: Destination.collections) {
++                    AppDestinationLink(value: Destination.collections) {
+                         Label("我的收藏", systemImage: "star.fill")
+                     }
+-                    NavigationLink(value: Destination.cloud) {
++                    AppDestinationLink(value: Destination.cloud) {
+                         Label("音乐云盘", systemImage: "icloud.fill")
+                     }
+                 }
+@@ -635,7 +636,7 @@ struct IOSLibraryView: View {
+                 if !account.createdPlaylists.isEmpty {
+                     Section {
+                         ForEach(account.createdPlaylists) { playlist in
+-                            NavigationLink(value: Destination.playlist(playlist.id)) {
++                            AppDestinationLink(value: Destination.playlist(playlist.id)) {
+                                 HStack(spacing: 10) {
+                                     CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(80), animated: false)
+                                         .frame(width: 32, height: 32)
+@@ -668,7 +669,7 @@ struct IOSLibraryView: View {
+                 if !account.subscribedPlaylists.isEmpty {
+                     Section("收藏的歌单") {
+                         ForEach(account.subscribedPlaylists) { playlist in
+-                            NavigationLink(value: Destination.playlist(playlist.id)) {
++                            AppDestinationLink(value: Destination.playlist(playlist.id)) {
+                                 HStack(spacing: 10) {
+                                     CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(80), animated: false)
+                                         .frame(width: 32, height: 32)
+@@ -701,10 +702,11 @@ struct IOSLibraryView: View {
+                 } label: {
+                     Image(systemName: "gearshape")
+                 }
++                .accessibilityLabel("设置")
+             }
+         }
+         .sheet(isPresented: $showSettings) {
+-            NavigationStack {
++            AppNavigationStack {
+                 SettingsView()
+                     .navigationTitle("设置")
+                     .toolbar {
+diff --git a/Sources/Kumone/Features/MainWindow.swift b/Sources/Kumone/Features/MainWindow.swift
+index 5f15889..9500215 100644
+--- a/Sources/Kumone/Features/MainWindow.swift
++++ b/Sources/Kumone/Features/MainWindow.swift
+@@ -21,7 +21,6 @@ struct MainWindow: View {
+     @State private var showLogin = false
+     @State private var detailWidth: CGFloat = 0
+     @State private var mainColumnLeadingInset: CGFloat = 0
+-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+     @State private var nowPlayingChromeHidden = false
+     @State private var nowPlayingChromeFadedOut = false
+     @State private var nowPlayingChromeTask: Task<Void, Never>?
+@@ -46,19 +45,15 @@ struct MainWindow: View {
+     }
+ 
+     var body: some View {
+-        NavigationSplitView(columnVisibility: $columnVisibility) {
++        AppWindowColumns {
+             SidebarView(selection: $selection, showLogin: $showLogin)
+-                .navigationSplitViewColumnWidth(min: 200, ideal: Theme.Layout.sidebarWidth, max: 280)
+         } detail: {
+             detailStack
+-                .onGeometryChange(for: CGRect.self) { proxy in
+-                    proxy.frame(in: .named("mainWindow"))
+-                } action: { frame in
++                .observeMainColumnFrame { frame in
+                     detailWidth = frame.width
+                     mainColumnLeadingInset = frame.minX
+                 }
+         }
+-        .navigationSplitViewStyle(.balanced)
+         .coordinateSpace(name: "mainWindow")
+         .overlay(alignment: .trailing) {
+             if settings.showMainWindowAmbientBackground, detailWidth > 0 {
+@@ -192,7 +187,7 @@ struct MainWindow: View {
+     }
+ 
+     private var detailStack: some View {
+-        NavigationStack(path: pathBinding) {
++        AppNavigationStack(path: pathBinding) {
+             rootView
+                 .playerContentInset()
+                 .appDestinations()
+diff --git a/Sources/Kumone/Features/Navigation.swift b/Sources/Kumone/Features/Navigation.swift
+index 431bf9d..be07e9d 100644
+--- a/Sources/Kumone/Features/Navigation.swift
++++ b/Sources/Kumone/Features/Navigation.swift
+@@ -91,33 +91,45 @@ extension Array where Element == Destination {
+ /// Registers all shared navigation destinations on a stack.
+ struct DestinationsModifier: ViewModifier {
+     func body(content: Content) -> some View {
+-        content.navigationDestination(for: Destination.self) { destination in
+-            Group {
+-                switch destination {
+-                case .playlist(let id):
+-                    PlaylistDetailView(playlistID: id)
+-                case .radarPlaylist(let id):
+-                    PlaylistDetailView(playlistID: id, recommendationContext: .radar)
+-                case .album(let id):
+-                    AlbumDetailView(albumID: id)
+-                case .artist(let id):
+-                    ArtistDetailView(artistID: id)
+-                case .daily:
+-                    DailySongsView()
+-                case .toplists:
+-                    ToplistsView()
+-                case .recents:
+-                    RecentsView()
+-                case .collections:
+-                    CollectionsView()
+-                case .cloud:
+-                    CloudView()
+-                case .search(let query):
+-                    SearchView(query: query)
+-                }
++        if #available(iOS 16.0, *), !NavigationCompatibility.usesLegacyNavigation {
++            content.navigationDestination(for: Destination.self) { destination in
++                DestinationPage(destination: destination)
++            }
++        } else {
++            content
++        }
++    }
++}
++
++struct DestinationPage: View {
++    let destination: Destination
++
++    var body: some View {
++        Group {
++            switch destination {
++            case .playlist(let id):
++                PlaylistDetailView(playlistID: id)
++            case .radarPlaylist(let id):
++                PlaylistDetailView(playlistID: id, recommendationContext: .radar)
++            case .album(let id):
++                AlbumDetailView(albumID: id)
++            case .artist(let id):
++                ArtistDetailView(artistID: id)
++            case .daily:
++                DailySongsView()
++            case .toplists:
++                ToplistsView()
++            case .recents:
++                RecentsView()
++            case .collections:
++                CollectionsView()
++            case .cloud:
++                CloudView()
++            case .search(let query):
++                SearchView(query: query)
+             }
+-            .playerContentInset()
+         }
++        .playerContentInset()
+     }
+ }
+ 
+diff --git a/Sources/Kumone/Features/Pages/CollectionsView.swift b/Sources/Kumone/Features/Pages/CollectionsView.swift
+index 024a5a1..ad0e3f3 100644
+--- a/Sources/Kumone/Features/Pages/CollectionsView.swift
++++ b/Sources/Kumone/Features/Pages/CollectionsView.swift
+@@ -40,7 +40,7 @@ struct CollectionsView: View {
+                         } else {
+                             CardGrid {
+                                 ForEach(account.likedAlbums) { album in
+-                                    NavigationLink(value: Destination.album(album.id)) {
++                                    AppDestinationLink(value: Destination.album(album.id)) {
+                                         CoverCardBody(
+                                             coverURL: album.picUrl?.resizedImageURL(384),
+                                             title: album.name,
+@@ -59,7 +59,7 @@ struct CollectionsView: View {
+                         } else {
+                             CardGrid(minWidth: 140) {
+                                 ForEach(account.likedArtists) { artist in
+-                                    NavigationLink(value: Destination.artist(artist.id)) {
++                                    AppDestinationLink(value: Destination.artist(artist.id)) {
+                                         VStack(spacing: 10) {
+                                             CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
+                                                 .frame(width: 128, height: 128)
+diff --git a/Sources/Kumone/Features/Pages/FMView.swift b/Sources/Kumone/Features/Pages/FMView.swift
+index b95c821..a303080 100644
+--- a/Sources/Kumone/Features/Pages/FMView.swift
++++ b/Sources/Kumone/Features/Pages/FMView.swift
+@@ -160,7 +160,7 @@ struct FMView: View {
+                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                         .font(.system(size: 24, weight: .bold))
+                         .foregroundStyle(.white)
+-                        .contentTransition(.opacity)
++                        .compatOpacityTransition()
+                 }
+             }
+             .buttonStyle(.pressable)
+diff --git a/Sources/Kumone/Features/Pages/IOSUpdater.swift b/Sources/Kumone/Features/Pages/IOSUpdater.swift
+index 36fc1c4..afcda7c 100644
+--- a/Sources/Kumone/Features/Pages/IOSUpdater.swift
++++ b/Sources/Kumone/Features/Pages/IOSUpdater.swift
+@@ -260,7 +260,7 @@ struct IOSUpdaterSheet: View {
+         }
+         .padding(32)
+         .frame(maxWidth: .infinity)
+-        .presentationDetents([.height(360)])
++        .compatSheetHeight(360)
+     }
+ 
+     private func primaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+diff --git a/Sources/Kumone/Features/Pages/LoginSheet.swift b/Sources/Kumone/Features/Pages/LoginSheet.swift
+index 929b4b1..07a8a45 100644
+--- a/Sources/Kumone/Features/Pages/LoginSheet.swift
++++ b/Sources/Kumone/Features/Pages/LoginSheet.swift
+@@ -206,7 +206,7 @@ struct LoginSheet: View {
+ 
+                 var consecutiveErrors = 0
+                 while !Task.isCancelled {
+-                    try await Task.sleep(for: .seconds(1.2))
++                    try await Task.sleep(nanoseconds: UInt64(1.2 * 1_000_000_000))
+                     let check: NeteaseAPI.QRCheckResponse
+                     do {
+                         check = try await NeteaseAPI.qrCheck(unikey: key)
+@@ -347,7 +347,7 @@ struct LoginSheet: View {
+                 cooldownTask?.cancel()
+                 cooldownTask = Task {
+                     while smsCooldown > 0, !Task.isCancelled {
+-                        try? await Task.sleep(for: .seconds(1))
++                        try? await Task.sleep(nanoseconds: UInt64(1 * 1_000_000_000))
+                         smsCooldown -= 1
+                     }
+                 }
+diff --git a/Sources/Kumone/Features/Pages/SearchView.swift b/Sources/Kumone/Features/Pages/SearchView.swift
+index daf8dea..c33e6c6 100644
+--- a/Sources/Kumone/Features/Pages/SearchView.swift
++++ b/Sources/Kumone/Features/Pages/SearchView.swift
+@@ -209,9 +209,7 @@ struct SearchView: View {
+ 
+     private func artistCards(_ items: some Collection<ArtistSummary>) -> some View {
+         ForEach(Array(items)) { artist in
+-            NavigationLink {
+-                ArtistDetailView(artistID: artist.id)
+-            } label: {
++            AppDestinationLink(value: .artist(artist.id)) {
+                 VStack(spacing: 10) {
+                     CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
+                         .frame(width: 128, height: 128)
+@@ -229,9 +227,7 @@ struct SearchView: View {
+ 
+     private func albumCards(_ items: some Collection<AlbumSummary>) -> some View {
+         ForEach(Array(items)) { album in
+-            NavigationLink {
+-                AlbumDetailView(albumID: album.id)
+-            } label: {
++            AppDestinationLink(value: .album(album.id)) {
+                 CoverCardBody(
+                     coverURL: album.picUrl?.resizedImageURL(384),
+                     title: album.name,
+@@ -244,9 +240,7 @@ struct SearchView: View {
+ 
+     private func playlistCards(_ items: some Collection<PlaylistSummary>) -> some View {
+         ForEach(Array(items)) { playlist in
+-            NavigationLink {
+-                PlaylistDetailView(playlistID: playlist.id)
+-            } label: {
++            AppDestinationLink(value: .playlist(playlist.id)) {
+                 CoverCardBody(
+                     coverURL: playlist.coverURL?.resizedImageURL(384),
+                     title: playlist.name,
+diff --git a/Sources/Kumone/Features/Pages/SettingsView.swift b/Sources/Kumone/Features/Pages/SettingsView.swift
+index d71ab41..1256d8f 100644
+--- a/Sources/Kumone/Features/Pages/SettingsView.swift
++++ b/Sources/Kumone/Features/Pages/SettingsView.swift
+@@ -133,13 +133,19 @@ struct SettingsView: View {
+                 Toggle("显示歌词翻译", isOn: $settings.showLyricsTranslation)
+                 Toggle("逐字歌词（卡拉OK）", isOn: $settings.verbatimLyrics)
+                 Picker("日文歌词读音", selection: $settings.lyricsAnnotation) {
+-                    ForEach(LyricsAnnotation.allCases) { annotation in
++                    ForEach(LyricsAnnotation.supportedCases) { annotation in
+                         Text(annotation.displayName).tag(annotation)
+                     }
+                 }
+-                Text("罗马音在歌词上方另起一行，汉字读音把假名标在汉字正上方；缺少官方罗马音时自动生成读音")
+-                    .font(.caption)
+-                    .foregroundStyle(.secondary)
++                Group {
++                    if #available(iOS 16.0, *) {
++                        Text("罗马音在歌词上方另起一行，汉字读音把假名标在汉字正上方；缺少官方罗马音时自动生成读音")
++                    } else {
++                        Text("罗马音在歌词上方另起一行；缺少官方罗马音时自动生成读音")
++                    }
++                }
++                .font(.caption)
++                .foregroundStyle(.secondary)
+                 Toggle("主界面环境色", isOn: $settings.showMainWindowAmbientBackground)
+                 if settings.showMainWindowAmbientBackground {
+                     VStack(alignment: .leading, spacing: 6) {
+@@ -244,7 +250,7 @@ struct SettingsView: View {
+                         .foregroundStyle(.red)
+                 }
+                 #if os(macOS)
+-                LabeledContent("歌曲缓存", value: audioCacheSize)
++                AppLabeledContent("歌曲缓存", value: audioCacheSize)
+                 Picker("歌曲缓存上限", selection: $settings.audioCacheLimit) {
+                     Text("512 MB").tag(Int64(512) << 20)
+                     Text("2 GB").tag(Int64(2) << 30)
+@@ -266,7 +272,7 @@ struct SettingsView: View {
+ 
+             Section("账号") {
+                 if let profile = account.profile {
+-                    LabeledContent("当前账号", value: profile.nickname)
++                    AppLabeledContent("当前账号", value: profile.nickname)
+                     Button("退出登录", role: .destructive) {
+                         Task { await AccountStore.shared.logout() }
+                     }
+@@ -284,7 +290,7 @@ struct SettingsView: View {
+             }
+ 
+             Section("关于") {
+-                LabeledContent("Kumone", value: appVersion)
++                AppLabeledContent("Kumone", value: appVersion)
+                 #if os(iOS)
+                 Button {
+                     IOSUpdater.shared.check(interactive: true)
+@@ -300,7 +306,7 @@ struct SettingsView: View {
+                     .foregroundStyle(.secondary)
+             }
+         }
+-        .formStyle(.grouped)
++        .compatGroupedForm()
+         #if os(macOS)
+         .frame(width: 440, height: 600)
+         #endif
+diff --git a/Sources/Kumone/Features/Player/LyricText.swift b/Sources/Kumone/Features/Player/LyricText.swift
+index c9f9bbf..807210d 100644
+--- a/Sources/Kumone/Features/Player/LyricText.swift
++++ b/Sources/Kumone/Features/Player/LyricText.swift
+@@ -19,7 +19,7 @@ struct LyricText: View {
+     @EnvironmentObject private var settings: SettingsManager
+ 
+     var body: some View {
+-        if settings.lyricsAnnotation == .furigana, let furigana = line.furigana {
++        if #available(iOS 16.0, *), settings.lyricsAnnotation == .furigana, let furigana = line.furigana {
+             RubyText(
+                 segments: furigana,
+                 size: size,
+diff --git a/Sources/Kumone/Features/Player/NowPlayingView.swift b/Sources/Kumone/Features/Player/NowPlayingView.swift
+index 210b9cc..607fb56 100644
+--- a/Sources/Kumone/Features/Player/NowPlayingView.swift
++++ b/Sources/Kumone/Features/Player/NowPlayingView.swift
+@@ -846,7 +846,7 @@ struct NowPlayingView: View {
+                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                     .font(.system(size: 21, weight: .bold))
+                     .foregroundStyle(.black.opacity(0.85))
+-                    .contentTransition(.opacity)
++                    .compatOpacityTransition()
+             }
+         }
+         .buttonStyle(.pressable)
+@@ -943,7 +943,7 @@ struct NowPlayingView: View {
+                         isUserScrolling = true
+                         resumeTask?.cancel()
+                         resumeTask = Task {
+-                            try? await Task.sleep(for: .seconds(3))
++                            try? await Task.sleep(nanoseconds: UInt64(3 * 1_000_000_000))
+                             guard !Task.isCancelled else { return }
+                             isUserScrolling = false
+                         }
+@@ -1107,7 +1107,7 @@ private struct IOSImmersiveLyricsColumn: View {
+                                 isUserScrolling = true
+                                 resumeTask?.cancel()
+                                 resumeTask = Task { @MainActor in
+-                                    try? await Task.sleep(for: .seconds(3))
++                                    try? await Task.sleep(nanoseconds: UInt64(3 * 1_000_000_000))
+                                     guard !Task.isCancelled else { return }
+                                     isUserScrolling = false
+                                     if let activeIndex {
+@@ -1375,7 +1375,7 @@ private struct CompactTransportControls: View {
+             Button(action: player.togglePlayPause) {
+                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                     .font(.system(size: 36, weight: .bold))
+-                    .contentTransition(.opacity)
++                    .compatOpacityTransition()
+                     .frame(maxWidth: .infinity, minHeight: 64)
+             }
+             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+@@ -1905,7 +1905,7 @@ private struct IOSMinimalLyricsColumn: View {
+         // ponytail: iOS 16 has no scroll phase API; replace with onScrollPhaseChange
+         // when the deployment target reaches iOS 18.
+         scrollSettleTask = Task { @MainActor in
+-            try? await Task.sleep(for: .milliseconds(120))
++            try? await Task.sleep(nanoseconds: UInt64(120 * 1_000_000))
+             guard !Task.isCancelled else { return }
+             let selection = nearestLine(to: guideY, in: lineCenters) ?? nearestIndex
+             selectedIndex = selection
+@@ -1922,7 +1922,7 @@ private struct IOSMinimalLyricsColumn: View {
+     private func scheduleSelectionTimeout(proxy: ScrollViewProxy) {
+         selectionTimeoutTask?.cancel()
+         selectionTimeoutTask = Task { @MainActor in
+-            try? await Task.sleep(for: .seconds(5))
++            try? await Task.sleep(nanoseconds: UInt64(5 * 1_000_000_000))
+             guard !Task.isCancelled, selectedIndex != nil else { return }
+             returnToActiveLine(proxy: proxy)
+         }
+@@ -2192,7 +2192,7 @@ private struct MinimalTransportControls: View {
+             Button(action: player.togglePlayPause) {
+                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                     .font(.system(size: 38, weight: .bold))
+-                    .contentTransition(.opacity)
++                    .compatOpacityTransition()
+                     .frame(maxWidth: .infinity, minHeight: 64)
+             }
+             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+@@ -2220,9 +2220,11 @@ private struct MinimalTransportControls: View {
+             MinimalQueueSheet(backdrop: backdrop)
+                 .presentationDetents([.fraction(0.5)])
+                 .presentationBackgroundInteraction(.enabled)
+-        } else {
++        } else if #available(iOS 16.0, *) {
+             MinimalQueueSheet(backdrop: backdrop)
+                 .presentationDetents([.fraction(0.5)])
++        } else {
++            MinimalQueueSheet(backdrop: backdrop)
+         }
+     }
+ 
+@@ -2273,7 +2275,7 @@ private struct MinimalQueueSheet: View {
+     let backdrop: ArtworkColors
+ 
+     var body: some View {
+-        NavigationStack {
++        AppNavigationStack {
+             ScrollView(showsIndicators: false) {
+                 VStack(alignment: .leading, spacing: 2) {
+                     if let current = player.currentTrack {
+diff --git a/Sources/Kumone/Features/Player/Panels.swift b/Sources/Kumone/Features/Player/Panels.swift
+index ec8a050..e93a80d 100644
+--- a/Sources/Kumone/Features/Player/Panels.swift
++++ b/Sources/Kumone/Features/Player/Panels.swift
+@@ -89,7 +89,7 @@ struct LyricsPanel: View {
+                         isUserScrolling = true
+                         resumeTask?.cancel()
+                         resumeTask = Task {
+-                            try? await Task.sleep(for: .seconds(3))
++                            try? await Task.sleep(nanoseconds: UInt64(3 * 1_000_000_000))
+                             guard !Task.isCancelled else { return }
+                             isUserScrolling = false
+                         }
+diff --git a/Sources/Kumone/Features/Player/PlayerBar.swift b/Sources/Kumone/Features/Player/PlayerBar.swift
+index b7fb316..38e60d8 100644
+--- a/Sources/Kumone/Features/Player/PlayerBar.swift
++++ b/Sources/Kumone/Features/Player/PlayerBar.swift
+@@ -187,7 +187,7 @@ struct PlayerBar: View {
+                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                         .font(.system(size: 12.5, weight: .bold))
+                         .foregroundStyle(.white)
+-                        .contentTransition(.opacity)
++                        .compatOpacityTransition()
+                 }
+             }
+         }
+diff --git a/Sources/Kumone/Features/SidebarView.swift b/Sources/Kumone/Features/SidebarView.swift
+index 07dd7a9..16db6d8 100644
+--- a/Sources/Kumone/Features/SidebarView.swift
++++ b/Sources/Kumone/Features/SidebarView.swift
+@@ -68,7 +68,7 @@ struct SidebarView: View {
+             }
+         }
+         .listStyle(.sidebar)
+-        .scrollContentBackground(.hidden)
++        .compatHiddenScrollBackground()
+         .safeAreaInset(edge: .bottom, spacing: 0) {
+             accountFooter
+         }
+@@ -191,7 +191,7 @@ struct SidebarView: View {
+         .background(.ultraThinMaterial)
+ #if os(iOS)
+         .sheet(isPresented: $showSettings) {
+-            NavigationStack {
++            AppNavigationStack {
+                 SettingsView()
+                     .navigationTitle("设置")
+                     .navigationBarTitleDisplayMode(.inline)
+diff --git a/Tests/KumoneCoreTests/LyricsParserTests.swift b/Tests/KumoneCoreTests/LyricsParserTests.swift
+new file mode 100644
+index 0000000..5b2d1cc
+--- /dev/null
++++ b/Tests/KumoneCoreTests/LyricsParserTests.swift
+@@ -0,0 +1,49 @@
++import Foundation
++import Testing
++@testable import KumoneCore
++
++@Suite("Lyrics parser back-deployment regression")
++struct LyricsParserTests {
++    @Test func multipleTimestampsAndUnicode() {
++        let lines = LyricsParser.parseLRCBackport("[00:02.50][01:03:125] 你好👨‍👩‍👧‍👦 e\u{301}かな \n[00:01]first")
++        #expect(lines.map(\.time) == [1, 2.5, 63.125])
++        #expect(lines.map(\.text) == ["first", "你好👨‍👩‍👧‍👦 e\u{301}かな", "你好👨‍👩‍👧‍👦 e\u{301}かな"])
++    }
++
++    @Test func metadataAndMalformedLines() {
++        let lines = LyricsParser.parseLRCBackport("[ar:artist]\n[bad]ignored\n[00:03.1]text\n[00:04.001]\n[00:05]末尾")
++        #expect(lines.map(\.time) == [3.1, 4.001, 5])
++        #expect(lines.map(\.text) == ["text", "", "末尾"])
++        #expect(LyricsParser.parseLRCBackport("").isEmpty)
++    }
++
++    @Test func wordTimingsPreserveUnicodeAndWhitespace() {
++        let lines = LyricsParser.parseYRCBackport("{\"t\":0}\n[1000,1500](1000,500,0) 你好🎵(1500,1000,0)e\u{301} 世界 \n[3000,500](3000,500,0)かな")
++        #expect(lines.count == 2)
++        #expect(lines[0].text == "你好🎵e\u{301} 世界")
++        #expect(lines[0].words?.map(\.text) == [" 你好🎵", "e\u{301} 世界"])
++        #expect(lines[0].words?.map(\.start) == [1, 1.5])
++        #expect(lines[0].words?.map(\.duration) == [0.5, 1])
++        #expect(lines.map(\.time) == [1, 3])
++        #expect(lines.map(\.id) == [0, 1])
++    }
++
++    @Test func malformedYRCIsIgnored() {
++        #expect(LyricsParser.parseYRCBackport("[100,200]no words\n[1,2](1,2,0)   \n[bad](1,2,0)text").isEmpty)
++    }
++    @Test func nativeAndBackportParsersAgree() {
++        let texts = ["中文", "かな漢字", "hello world", "👨‍👩‍👧‍👦e\u{301}", "", " leading and trailing "]
++        for (index, text) in texts.enumerated() {
++            for fraction in ["", ".1", ":25", ".125", ".0001"] {
++                let lrc = "[ar:metadata]\n[00:03\(fraction)][01:12]\(text)\n[00:00]intro"
++                let native = LyricsParser.parseLRC(lrc)
++                let backport = LyricsParser.parseLRCBackport(lrc)
++                #expect(native.map(\.time) == backport.map(\.time))
++                #expect(native.map(\.text) == backport.map(\.text))
++            }
++            let yrc = "[\(index * 1000),800](\(index * 1000),200,0)\(text)(\(index * 1000 + 200),600,0)かな"
++            #expect(LyricsParser.parseYRC(yrc) == LyricsParser.parseYRCBackport(yrc))
++        }
++    }
++
++}
+diff --git a/ios/Config/Shared.xcconfig b/ios/Config/Shared.xcconfig
+index 8ba42dd..08668b0 100644
+--- a/ios/Config/Shared.xcconfig
++++ b/ios/Config/Shared.xcconfig
+@@ -19,7 +19,7 @@ CODE_SIGN_STYLE = Automatic
+ // ==========================================
+ // Platform Configuration
+ // ==========================================
+-IPHONEOS_DEPLOYMENT_TARGET = 16.0
++IPHONEOS_DEPLOYMENT_TARGET = 15.0
+ 
+ // (1 == iPhone, 2 == iPad)
+ TARGETED_DEVICE_FAMILY = 1,2 
+diff --git a/ios/KumoneIOSPackage/Package.swift b/ios/KumoneIOSPackage/Package.swift
+index 0a20190..cb4e8a5 100644
+--- a/ios/KumoneIOSPackage/Package.swift
++++ b/ios/KumoneIOSPackage/Package.swift
+@@ -4,7 +4,7 @@ import PackageDescription
+ let package = Package(
+     name: "KumoneIOSFeature",
+     defaultLocalization: "zh-Hans",
+-    platforms: [.iOS(.v16)],
++    platforms: [.iOS(.v15)],
+     products: [
+         .library(
+             name: "KumoneIOSFeature",
+diff --git a/ios/KumoneIOSUITests/KumoneIOSUITests.swift b/ios/KumoneIOSUITests/KumoneIOSUITests.swift
+index a80c3da..542a1c6 100644
+--- a/ios/KumoneIOSUITests/KumoneIOSUITests.swift
++++ b/ios/KumoneIOSUITests/KumoneIOSUITests.swift
+@@ -1,26 +1,123 @@
+ import XCTest
++import UIKit
+ 
+ final class KumoneIOSUITests: XCTestCase {
+     override func setUpWithError() throws {
+-        // Put setup code here. This method is called before the invocation of each test method in the class.
+-
+-        // In UI tests it is usually best to stop immediately when a failure occurs.
+         continueAfterFailure = false
++    }
++
++    @MainActor
++    func testLegacyNavigationLaunchPushAndBack() throws {
++        try verifyNavigation(legacy: true)
++    }
++
++    @MainActor
++    func testModernNavigationLaunchPushAndBack() throws {
++        try verifyNavigation(legacy: false)
++    }
++
++    @MainActor
++    func testLegacyNestedAlbumArtistNavigation() throws {
++        try verifyNestedNavigation(legacy: true)
++    }
+ 
+-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
++    @MainActor
++    func testModernNestedAlbumArtistNavigation() throws {
++        try verifyNestedNavigation(legacy: false)
++    }
++
++    @MainActor
++    func testModernSearchAndSettings() throws {
++        let app = XCUIApplication()
++        app.launchArguments = ["--test-disable-updates"]
++        app.launch()
++        if UIDevice.current.userInterfaceIdiom == .phone {
++            XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 15))
++            app.tabBars.buttons["我的"].tap()
++        }
++        XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 15))
++        app.buttons["设置"].tap()
++        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 15))
++        app.buttons["完成"].tap()
++        if UIDevice.current.userInterfaceIdiom == .phone {
++            app.tabBars.buttons["搜索"].tap()
++        } else {
++            app.buttons["搜索"].tap()
++        }
++        let search = app.searchFields.firstMatch
++        XCTAssertTrue(search.waitForExistence(timeout: 15))
++        search.tap()
++        search.typeText("周杰伦\n")
++        let artists = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "destination.artist("))
++        XCTAssertTrue(artists.firstMatch.waitForExistence(timeout: 40))
++        var artist = artists.allElementsBoundByIndex.first(where: { $0.isHittable })
++        for _ in 0..<5 where artist == nil {
++            app.swipeUp()
++            artist = artists.allElementsBoundByIndex.first(where: { $0.isHittable })
++        }
++        try XCTUnwrap(artist).tap()
++        let back = app.navigationBars.buttons["BackButton"]
++        XCTAssertTrue(back.waitForExistence(timeout: 15))
++        back.tap()
++        XCTAssertTrue(search.waitForExistence(timeout: 15))
++        XCTAssertEqual(app.state, .runningForeground)
+     }
+ 
+-    override func tearDownWithError() throws {
+-        // Put teardown code here. This method is called after the invocation of each test method in the class.
++    @MainActor
++    private func verifyNestedNavigation(legacy: Bool) throws {
++        let app = XCUIApplication()
++        app.launchArguments = ["--test-disable-updates"]
++        if legacy { app.launchArguments.append("--test-legacy-navigation") }
++        app.launch()
++        let albums = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "destination.album("))
++        XCTAssertTrue(app.staticTexts["推荐歌单"].waitForExistence(timeout: 40))
++        var album: XCUIElement?
++        for _ in 0..<6 {
++            album = albums.allElementsBoundByIndex.first(where: { $0.isHittable })
++            if album != nil { break }
++            app.swipeUp()
++        }
++        try XCTUnwrap(album).tap()
++        let artists = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "destination.artist("))
++        XCTAssertTrue(artists.firstMatch.waitForExistence(timeout: 30))
++        try XCTUnwrap(artists.allElementsBoundByIndex.first(where: { $0.isHittable })).tap()
++        let back = app.navigationBars.buttons["BackButton"]
++        XCTAssertTrue(back.waitForExistence(timeout: 15))
++        back.tap()
++        XCTAssertTrue(artists.firstMatch.waitForExistence(timeout: 15))
++        back.tap()
++        XCTAssertTrue(albums.firstMatch.waitForExistence(timeout: 15))
++        XCTAssertEqual(app.state, .runningForeground)
+     }
+ 
+     @MainActor
+-    func testExample() throws {
+-        // UI tests must launch the application that they test.
++    private func verifyNavigation(legacy: Bool) throws {
+         let app = XCUIApplication()
++        app.launchArguments = ["--test-disable-updates"]
++        if legacy { app.launchArguments.append("--test-legacy-navigation") }
+         app.launch()
++        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+ 
+-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+-        XCTAssertTrue(true)
++        // Exercise a real playlist route, not just app launch. Home needs network.
++        let links = app.buttons.matching(
++            NSPredicate(format: "identifier BEGINSWITH %@", "destination.playlist(")
++        )
++        XCTAssertTrue(links.firstMatch.waitForExistence(timeout: 40))
++        let link = try XCTUnwrap(links.allElementsBoundByIndex.first(where: { $0.isHittable }))
++        let routeID = link.identifier
++        link.tap()
++        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "播放全部")).firstMatch.waitForExistence(timeout: 30))
++        let back = app.navigationBars.buttons.matching(
++            NSPredicate(format: "label IN %@", ["推荐", "Back", "返回"])
++        ).firstMatch
++        XCTAssertTrue(back.waitForExistence(timeout: 15))
++        back.tap()
++        XCTAssertTrue(app.buttons.matching(identifier: routeID).firstMatch.waitForExistence(timeout: 10))
++        XCTAssertTrue(app.buttons.matching(identifier: routeID).allElementsBoundByIndex.contains(where: { $0.isHittable }))
++        XCTAssertEqual(app.state, .runningForeground)
++        let screenshot = XCTAttachment(screenshot: app.screenshot())
++        screenshot.name = legacy ? "Legacy navigation after back" : "Modern navigation after back"
++        screenshot.lifetime = .keepAlways
++        add(screenshot)
+     }
+ }
+diff --git a/ios/project.yml b/ios/project.yml
+index 5781e3a..89ddd84 100644
+--- a/ios/project.yml
++++ b/ios/project.yml
+@@ -3,7 +3,7 @@
+ name: KumoneIOS
+ options:
+   deploymentTarget:
+-    iOS: "16.0"
++    iOS: "15.0"
+   createIntermediateGroups: true
+ configFiles:
+   Debug: Config/Debug.xcconfig

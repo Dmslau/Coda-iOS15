@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Features/Pages/SearchView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/SearchView.swift
+@@ -165,6 +165,7 @@
+             loadedTabs.insert(tab)
+         } catch {
+             guard !Task.isCancelled, generation == request else { return }
++            CodaLogCollector.shared.error("SearchView", "搜索失败: \(error.localizedDescription)")
+             errorMessage = error.localizedDescription
+         }
+     }

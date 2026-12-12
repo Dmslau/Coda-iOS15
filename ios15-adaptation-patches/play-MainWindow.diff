@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Features/MainWindow.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/MainWindow.swift
+@@ -55,6 +55,7 @@
+ 
+     init(path: Binding<[Destination]>? = nil) {
+         externalPath = path
++        CodaLogCollector.shared.notice("MainWindow", "主窗口初始化 externalPath=\(externalPath != nil)")
+     }
+ 
+     private var path: [Destination] {

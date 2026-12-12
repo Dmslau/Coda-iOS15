@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Features/Player/Panels.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Player/Panels.swift
+@@ -78,6 +78,7 @@
+                     }
+                 }
+                 .onAppear {
++                    CodaLogCollector.shared.notice("LyricsPanel", "歌词面板加载")
+                     adoptCursor(proxy: proxy)
+                 }
+                 .onChange(of: player.currentTrack?.id) { _ in

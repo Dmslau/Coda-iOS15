@@ -1,0 +1,19 @@
+--- play-ios15/Sources/Coda/Core/Player/SleepTimer.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Core/Player/SleepTimer.swift
+@@ -36,6 +36,8 @@
+     func schedule(afterMinutes minutes: Int) {
+         precondition(minutes > 0, "Sleep timer duration must be positive")
+ 
++        CodaLogCollector.shared.notice("SleepTimer", "设置睡眠定时器 \(minutes) 分钟")
++
+         generation += 1
+         let scheduledGeneration = generation
+         deadlineTask?.cancel()
+@@ -48,6 +50,7 @@
+             } catch is CancellationError {
+                 return
+             } catch {
++                CodaLogCollector.shared.error("SleepTimer", "睡眠定时器失败: \(error.localizedDescription)")
+                 assertionFailure("Unexpected sleep timer failure: \(error)")
+                 return
+             }

@@ -1,0 +1,15 @@
+--- play-ios15/Sources/Coda/Core/Storage/SettingsManager.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Core/Storage/SettingsManager.swift
+@@ -104,6 +104,12 @@
+         case .furigana: return String(localized: "汉字读音")
+         }
+     }
++
++    /// iOS 15 不支持汉字读音（furigana）的 Core Text ruby 渲染，仅保留关闭和罗马音。
++    static var supportedCases: [Self] {
++        if #available(iOS 16.0, *) { return allCases }
++        return [.off, .romaji]
++    }
+ }
+ 
+ @MainActor

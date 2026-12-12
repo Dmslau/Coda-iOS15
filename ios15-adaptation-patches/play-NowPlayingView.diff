@@ -1,0 +1,46 @@
+--- play-ios15/Sources/Coda/Features/Player/NowPlayingView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Player/NowPlayingView.swift
+@@ -353,6 +353,7 @@
+             // Rotation swaps the layout subtree; keep the remembered collapse
+             // state and only restart the idle timer. Artwork mode always shows them.
+             .onAppear {
++                CodaLogCollector.shared.notice("NowPlayingView", "播放页面加载")
+                 if showsArtwork { registerPortraitControlsActivity() } else { restartPortraitControlsIdleTimer() }
+             }
+             .onChange(of: player.showNowPlaying) { shown in
+@@ -376,7 +377,10 @@
+                 guard !showsArtwork, player.isPlaying, usesPortraitLyricsInterface, !portraitControlsCollapsed,
+                       !playerVoiceOverEnabled, !portraitControlsInteractionActive else { return }
+                 do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+-                catch { return }
++                catch {
++                    CodaLogCollector.shared.warning("NowPlayingView", "肖像控件延时任务被取消")
++                    return
++                }
+                 guard !Task.isCancelled, usesPortraitLyricsInterface else { return }
+                 setPortraitControlsVisible(false)
+             }
+@@ -524,7 +528,10 @@
+         }
+         .task(id: showsArtwork) {
+             guard showsArtwork, portraitPageBehindArtwork != .lyrics else { return }
+-            do { try await Task.sleep(nanoseconds: UInt64(0.6 * 1_000_000_000)) } catch { return }
++            do { try await Task.sleep(nanoseconds: UInt64(0.6 * 1_000_000_000)) } catch {
++                CodaLogCollector.shared.warning("NowPlayingView", "歌词入场延时被取消")
++                return
++            }
+             guard showsArtwork else { return }
+             portraitPageBehindArtwork = .lyrics
+         }
+@@ -537,7 +544,10 @@
+                 let remaining = deadline.timeIntervalSinceNow
+                 if remaining > 0 { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
+                 try Task.checkCancellation()
+-            } catch { return }
++            } catch {
++                CodaLogCollector.shared.warning("NowPlayingView", "歌词入场检查被取消")
++                return
++            }
+             portraitLyricsEntrancePresented = true
+         }
+         .accessibilityIdentifier("portraitNowPlaying")
