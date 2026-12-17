@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Features/IOSMainWindow.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/IOSMainWindow.swift
+@@ -74,6 +74,7 @@
+                              max(0, keyboardOcclusion - insets.bottom))
+                 .ignoresSafeArea(.container, edges: isCompact ? [] : .vertical)
+                 .onAppear {
++                    CodaLogCollector.shared.notice("IOSMainWindow", "主窗口加载完成")
+                     if scenePhase == .active { lastActiveSystemInsets = viewport.safeAreaInsets }
+                 }
+                 .onChange(of: viewport.safeAreaInsets) { next in

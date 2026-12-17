@@ -1,0 +1,13 @@
+--- play-ios15/Sources/Coda/Features/Pages/SettingsView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/SettingsView.swift
+@@ -19,6 +19,10 @@
+     @State private var editMode: EditMode = .inactive
+     #endif
+ 
++    init() {
++        CodaLogCollector.shared.notice("SettingsView", "设置页面初始化")
++    }
++
+     /// iPhone presents settings in a sheet with its own stack; Mac and iPad
+     /// show them in the main content column and push shared destinations.
+     private enum SettingsPage: Hashable {

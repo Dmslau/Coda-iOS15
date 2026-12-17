@@ -1,0 +1,27 @@
+--- play-ios15/Sources/Coda/Features/Player/DesktopLyrics.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Player/DesktopLyrics.swift
+@@ -146,7 +146,7 @@
+                             .font(.system(size: 15, weight: .semibold, design: .rounded))
+                             .foregroundStyle(.white.opacity(0.78))
+                             .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+-                            .contentTransition(.opacity)
++                            .compatOpacityTransition()
+                     }
+                     LyricText(
+                         line: line,
+@@ -157,13 +157,13 @@
+                         rounded: true
+                     )
+                     .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+-                    .contentTransition(.opacity)
++                    .compatOpacityTransition()
+                     if settings.showLyricsTranslation, let translation = line.translation {
+                         Text(translation)
+                             .font(.system(size: 16, weight: .semibold, design: .rounded))
+                             .foregroundStyle(.white.opacity(0.78))
+                             .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+-                            .contentTransition(.opacity)
++                            .compatOpacityTransition()
+                     }
+                 }
+                 .multilineTextAlignment(.center)

@@ -1,0 +1,30 @@
+--- play-ios15/Sources/Coda/Core/Sync/SyncService.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Core/Sync/SyncService.swift
+@@ -82,7 +82,10 @@
+         preferencesSync = PreferencesSync(defaults: defaults, settings: .shared)
+         do {
+             try preferencesSync.restore()
+-        } catch { errorMessage = error.localizedDescription }
++        } catch {
++            CodaLogCollector.shared.error("SyncService", "偏好设置恢复失败: \(error.localizedDescription)")
++            errorMessage = error.localizedDescription
++        }
+     }
+ 
+     deinit {
+@@ -136,6 +139,7 @@
+         guard enabled else { return }
+         if await disconnectChangedIdentity() { return }
+         do { _ = try await enable() } catch is CancellationError { return } catch {
++            CodaLogCollector.shared.error("SyncService", "启用同步失败: \(error.localizedDescription)")
+             errorMessage = error.localizedDescription
+         }
+     }
+@@ -184,6 +188,7 @@
+         } catch {
+             guard connectionID == activeConnectionID else { return }
+             connected = false
++            CodaLogCollector.shared.error("SyncService", "连接激活失败: \(error.localizedDescription)")
+             errorMessage = error.localizedDescription
+         }
+     }

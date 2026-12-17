@@ -1,0 +1,13 @@
+--- play-ios15/Sources/Coda/Features/Pages/CollectionsView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/CollectionsView.swift
+@@ -51,6 +51,10 @@
+     @ObservedObject private var collections = AggregateCollections.shared
+     @ObservedObject private var mode = AggregateMode.shared
+     @EnvironmentObject private var account: AccountStore
++
++    init() {
++        CodaLogCollector.shared.notice("CollectionsView", "收藏页面初始化")
++    }
+     @Environment(\.openDestination) private var openDestination
+     #if os(iOS)
+     @Environment(\.verticalSizeClass) private var verticalSizeClass

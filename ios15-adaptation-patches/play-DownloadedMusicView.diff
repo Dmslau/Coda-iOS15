@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Features/Pages/DownloadedMusicView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/DownloadedMusicView.swift
+@@ -19,6 +19,7 @@
+ 
+     init(collectionID: String? = nil) {
+         self.collectionID = collectionID
++        CodaLogCollector.shared.notice("DownloadedMusicView", "页面初始化 collectionID=\(collectionID ?? "nil")")
+     }
+ 
+     private var collection: DownloadCollection? { downloads.collections.first { $0.id == collectionID } }

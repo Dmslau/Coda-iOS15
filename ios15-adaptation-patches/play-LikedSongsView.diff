@@ -1,0 +1,13 @@
+--- play-ios15/Sources/Coda/Features/Pages/LikedSongsView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/LikedSongsView.swift
+@@ -37,6 +37,10 @@
+     private var trackLayout = MusicLibraryTrackLayout()
+     private let player = PlayerService.shared
+ 
++    init() {
++        CodaLogCollector.shared.notice("LikedSongsView", "我喜欢页面初始化")
++    }
++
+     private struct Source {
+         let provider: MusicProvider
+         let summary: PlaylistSummary

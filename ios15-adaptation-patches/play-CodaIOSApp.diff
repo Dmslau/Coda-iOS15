@@ -1,0 +1,10 @@
+--- play-ios15/Sources/iOS&iPadOS/CodaIOSApp.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/iOS&iPadOS/CodaIOSApp.swift
+@@ -16,6 +16,7 @@
+ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
+     func application(_ application: UIApplication,
+                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
++        CodaLogCollector.shared.notice("CodaIOSApp", "应用启动")
+         ShakeOrientationController.shared.activate()
+         CustomSourceStore.shared.checkAndUpdateOnLaunch()
+         return true

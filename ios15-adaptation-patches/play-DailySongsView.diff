@@ -1,0 +1,13 @@
+--- play-ios15/Sources/Coda/Features/Pages/DailySongsView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/DailySongsView.swift
+@@ -13,6 +13,10 @@
+ 
+     @State private var searchFocused = false
+ 
++    init() {
++        CodaLogCollector.shared.notice("DailySongsView", "每日推荐页面初始化")
++    }
++
+     var phoneLayout = PhonePageLayout()
+     private var usesPhoneHeader: Bool { phoneLayout.isEnabled }
+ 

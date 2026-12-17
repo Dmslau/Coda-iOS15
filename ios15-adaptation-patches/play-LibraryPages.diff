@@ -1,0 +1,29 @@
+--- play-ios15/Sources/Coda/Features/Pages/LibraryPages.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/LibraryPages.swift
+@@ -10,6 +10,10 @@
+     @ObservedObject private var mode = AggregateMode.shared
+     @State private var selection: MusicProvider?
+ 
++    init() {
++        CodaLogCollector.shared.notice("RecentsView", "最近播放页面初始化")
++    }
++
+     private var providers: [MusicProvider] { mode.providers.filter { $0.supports(.recentPlays) } }
+ 
+     var body: some View {
+@@ -42,6 +46,7 @@
+         self.providers = providers
+         _selection = selection
+         self.resource = resource
++        CodaLogCollector.shared.notice("RecentsList", "最近播放列表初始化 provider=\(provider.map { $0.rawValue } ?? "nil")")
+     }
+ 
+     private var records: [RecentSongPlayRecord] { provider == nil ? local.records : resource.value }
+@@ -189,6 +194,7 @@
+         self.providers = providers
+         _selection = selection
+         self.drives = drives
++        CodaLogCollector.shared.notice("CloudView", "音乐云盘页面初始化")
+     }
+ 
+     private var isUploading: Bool { uploadingProvider != nil }

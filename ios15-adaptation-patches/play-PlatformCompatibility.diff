@@ -1,0 +1,61 @@
+--- play-ios15/Sources/Coda/Core/PlatformCompatibility.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Core/PlatformCompatibility.swift
+@@ -130,4 +130,58 @@
+             self
+         }
+     }
++
++    // MARK: - iOS 15 compatibility view modifiers
++
++    /// `contentTransition(.opacity)` is iOS 17.0+, no-op on earlier systems.
++    @ViewBuilder
++    func compatOpacityTransition() -> some View {
++        if #available(iOS 17.0, *) { contentTransition(.opacity) } else { self }
++    }
++
++    /// `scrollContentBackground(.hidden)` is iOS 16.0+, no-op on iOS 15.
++    @ViewBuilder
++    func compatHiddenScrollBackground() -> some View {
++        if #available(iOS 16.0, *) { scrollContentBackground(.hidden) } else { self }
++    }
++
++    /// `presentationDetents([.height(height)])` is iOS 16.0+, no-op on iOS 15.
++    @ViewBuilder
++    func compatSheetHeight(_ height: CGFloat) -> some View {
++        #if os(iOS)
++        if #available(iOS 16.0, *) { presentationDetents([.height(height)]) } else { self }
++        #else
++        self
++        #endif
++    }
++
++    /// `formStyle(.grouped)` is iOS 16.0+, no-op on iOS 15.
++    @ViewBuilder
++    func compatGroupedForm() -> some View {
++        if #available(iOS 16.0, *) { formStyle(.grouped) } else { self }
++    }
++}
++
++/// `LabeledContent` is iOS 16.0+. On iOS 15, fall back to an HStack layout.
++struct AppLabeledContent: View {
++    let title: LocalizedStringKey
++    let value: String
++
++    init(_ title: LocalizedStringKey, value: String) {
++        self.title = title
++        self.value = value
++    }
++
++    var body: some View {
++        if #available(iOS 16.0, *) {
++            LabeledContent(title, value: value)
++        } else {
++            HStack {
++                Text(title)
++                Spacer()
++                Text(value).foregroundStyle(.secondary)
++            }
++            .accessibilityElement(children: .combine)
++        }
++    }
+ }

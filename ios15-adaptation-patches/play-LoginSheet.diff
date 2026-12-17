@@ -1,0 +1,18 @@
+--- play-ios15/Sources/Coda/Features/Pages/LoginSheet.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/LoginSheet.swift
+@@ -155,6 +155,7 @@
+                         consecutiveErrors = 0
+                     } catch {
+                         consecutiveErrors += 1
++                        CodaLogCollector.shared.warning("LoginSheet", "二维码检查失败 (第\(consecutiveErrors)次): \(error.localizedDescription)")
+                         if consecutiveErrors >= 15 { throw error }
+                         continue
+                     }
+@@ -194,6 +195,7 @@
+                 }
+             } catch {
+                 if !Task.isCancelled {
++                    CodaLogCollector.shared.error("LoginSheet", "登录失败: \(error.localizedDescription)")
+                     phase = .failed(error.localizedDescription)
+                 }
+             }

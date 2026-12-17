@@ -1,0 +1,13 @@
+--- play-ios15/Sources/Coda/Features/Explore/ExploreView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Explore/ExploreView.swift
+@@ -7,6 +7,10 @@
+     @ObservedObject private var aggregate = AggregateMode.shared
+     @ObservedObject private var model = HomeViewModel.aggregateToplists
+ 
++    init() {
++        CodaLogCollector.shared.notice("ToplistsView", "榜单页面初始化")
++    }
++
+     var body: some View {
+         let providers = aggregate.browsingProviders
+         ScenePreservingScrollView {

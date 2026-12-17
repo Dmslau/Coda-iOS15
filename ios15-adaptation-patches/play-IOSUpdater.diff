@@ -1,0 +1,18 @@
+--- play-ios15/Sources/Coda/Features/Pages/IOSUpdater.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/IOSUpdater.swift
+@@ -51,6 +51,7 @@
+                     if !interactive { showSheet = false }
+                 }
+             } catch {
++                CodaLogCollector.shared.error("IOSUpdater", "检查更新失败: \(error.localizedDescription)")
+                 phase = .failed(error.localizedDescription)
+             }
+         }
+@@ -104,6 +105,7 @@
+                 phase = .readyToInstall(localURL)
+                 share(localURL)
+             } catch {
++                CodaLogCollector.shared.error("IOSUpdater", "下载安装包失败: \(error.localizedDescription)")
+                 phase = .failed(error.localizedDescription)
+             }
+         }

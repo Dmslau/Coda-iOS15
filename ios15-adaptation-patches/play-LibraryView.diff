@@ -1,0 +1,12 @@
+--- play-ios15/Sources/Coda/Features/Pages/LibraryView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Pages/LibraryView.swift
+@@ -22,6 +22,9 @@
+         }
+         .textCase(nil)
+         .appTabRootNavigationTitle(String(localized: "音乐库"))
++        .onAppear {
++            CodaLogCollector.shared.notice("LibraryView", "音乐库页面加载")
++        }
+         .panelRefresh(key: "ios-library:\(account.sessionRevision):\(account.libraryRevision):\(SidebarResources.playbackRevision)") { force in
+             async let saved: Void = AggregateCollections.shared.refresh(force: force)
+             await refresh(force: force)

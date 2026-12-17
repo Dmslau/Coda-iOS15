@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Features/Home/HomeView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/Home/HomeView.swift
+@@ -374,6 +374,7 @@
+     init(model: HomeViewModel, contentInset: CGFloat) {
+         self.model = model
+         self.contentInset = contentInset
++        CodaLogCollector.shared.notice("HomeView", "首页初始化")
+     }
+ 
+     @ScaledMetric(relativeTo: .body) private var chartRowHeight: CGFloat = Theme.Layout.denseTrackRowHeight

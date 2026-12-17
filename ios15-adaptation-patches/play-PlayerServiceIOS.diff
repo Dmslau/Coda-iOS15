@@ -1,0 +1,37 @@
+--- play-ios15/Sources/Coda/Core/Player/PlayerServiceIOS.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Core/Player/PlayerServiceIOS.swift
+@@ -322,6 +322,7 @@
+             try setSessionCategory(mixing: sessionMixesWithOthers)
+             try AVAudioSession.sharedInstance().setActive(true)
+         } catch {
++            CodaLogCollector.shared.error("PlayerServiceIOS", "音频会话激活失败: \(error.localizedDescription)")
+             print("Failed to activate audio session: \(error)")
+         }
+         // @Published delivers before the setting is stored; apply afterwards.
+@@ -1366,8 +1367,10 @@
+                     return
+                 }
+             } catch {
++                CodaLogCollector.shared.error("PlayerServiceIOS", "音频缓存查找失败: \(error.localizedDescription)")
+                 print("Audio cache lookup failed: \(error)")
+             }
++            }
+         }
+ 
+         // Without a network, the cache is the last place to look.
+@@ -1586,6 +1589,7 @@
+             )
+             return true
+         } catch {
++            CodaLogCollector.shared.error("PlayerServiceIOS", "音频缓存回退查找失败: \(error.localizedDescription)")
+             print("Audio cache fallback lookup failed: \(error)")
+             return false
+         }
+@@ -1811,6 +1815,7 @@
+             do {
+                 try await AudioCache.shared.release(leaseID)
+             } catch {
++                CodaLogCollector.shared.error("PlayerServiceIOS", "释放播放租约失败: \(error.localizedDescription)")
+                 print("Audio cache could not release its playback lease: \(error)")
+             }
+         }

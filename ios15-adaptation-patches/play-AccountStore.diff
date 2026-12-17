@@ -1,0 +1,10 @@
+--- play-ios15/Sources/Coda/Core/Storage/AccountStore.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Core/Storage/AccountStore.swift
+@@ -398,6 +398,7 @@
+     /// for it; sync still withdraws this device's record after sign-out.
+     func logout() async throws {
+         do { try await signOut() } catch {
++            CodaLogCollector.shared.error("AccountStore", "登出失败: \(error.localizedDescription)")
+             await AggregateMode.shared.adoptBase()
+             throw error
+         }

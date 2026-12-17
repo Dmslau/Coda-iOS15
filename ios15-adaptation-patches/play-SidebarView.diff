@@ -1,0 +1,59 @@
+--- play-ios15/Sources/Coda/Features/SidebarView.swift
++++ /var/minis/workspace/ios15-adaptation/play-work/Sources/Coda/Features/SidebarView.swift
+@@ -25,6 +25,12 @@
+     @Namespace private var selectionHighlight
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+ 
++    init(selection: Binding<SidebarItem>, onSearchSelected: @escaping () -> Void = {}) {
++        self._selection = selection
++        self.onSearchSelected = onSearchSelected
++        CodaLogCollector.shared.notice("SidebarView", "侧边栏初始化")
++    }
++
+     @ViewBuilder
+     private var sections: some View {
+         Group {
+@@ -184,6 +190,7 @@
+                         }
+                     } catch is CancellationError {
+                     } catch {
++                        CodaLogCollector.shared.error("SidebarView", "刷新失败: \(error.localizedDescription)")
+                         ToastCenter.shared.show(error.localizedDescription)
+                     }
+                 }
+@@ -269,7 +276,10 @@
+ 
+     private func toggle(_ item: MusicAccount) {
+         Task {
+-            do { try await aggregateMode.toggle(item) } catch { ToastCenter.shared.show(error.localizedDescription) }
++            do { try await aggregateMode.toggle(item) } catch {
++                CodaLogCollector.shared.error("SidebarView", "切换平台 \(item.provider.rawValue) 失败: \(error.localizedDescription)")
++                ToastCenter.shared.show(error.localizedDescription)
++            }
+         }
+     }
+ 
+@@ -366,7 +376,10 @@
+                             try await NeteaseAPI.deletePlaylist(id: playlist.id)
+                             if selection == .playlist(playlist.id) { selection = .home }
+                             try await account.refreshLibrary()
+-                        } catch { ToastCenter.shared.show("删除失败：\(error.localizedDescription)") }
++                        } catch {
++                CodaLogCollector.shared.error("SidebarView", "删除歌单 \(playlist.id) 失败: \(error.localizedDescription)")
++                ToastCenter.shared.show("删除失败：\(error.localizedDescription)")
++            }
+                     }
+                 }
+             } else if !aggregateMode.isCreated(playlist, on: provider), provider.supports(.playlistSubscriptions) {
+@@ -375,7 +388,10 @@
+                         do {
+                             try await NeteaseAPI.subscribePlaylist(id: playlist.id, subscribe: false)
+                             try await account.refreshLibrary()
+-                        } catch { ToastCenter.shared.show("取消收藏失败：\(error.localizedDescription)") }
++                        } catch {
++                CodaLogCollector.shared.error("SidebarView", "取消收藏歌单 \(playlist.id) 失败: \(error.localizedDescription)")
++                ToastCenter.shared.show("取消收藏失败：\(error.localizedDescription)")
++            }
+                     }
+                 }
+             }
